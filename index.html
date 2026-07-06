@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Undertale: The True End Perfect Fix</title>
+    <style>
+        body { 
+            background-color: #000; 
+            color: white; 
+            text-align: center; 
+            font-family: 'Courier New', Courier, monospace; 
+            user-select: none; 
+            overflow: hidden;
+            margin: 0;
+        }
+        canvas { 
+            display: block; 
+            margin: 20px auto; 
+            box-shadow: 0 0 50px rgba(255, 0, 222, 0.2);
+            background: #000;
+        }
+        h1 { color: #fff; font-size: 24px; text-shadow: 0 0 10px #ff00de; margin-top: 15px; }
+        .info { color: #888; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <h1>UNDERTALE: THE TRUE END</h1>
+    <p class="info">노멀(50) / 하드(70) 클리어 | [Q] 가드 | [스페이스바] 타이틀로</p>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // 게임 상태: MENU, PLAYING, GAMEOVER, ENDING
+        let gameState = "MENU";
+        let gameMode = "NORMAL"; 
+        let targetScore = 50;
+
+        let player = { x: 400, y: 350, size: 18, hitSize: 4, speed: 5.5 };
+        let guardActive = false, guardTimer = 0, guardCooldown = 0;    
+
+        const box = { x: 220, y: 200, width: 360, height: 260 };
+        let bullets = [];
+        let score = 0;
+
+        // 엔딩 데이터 관리
+        let endingLines = [];
+        let curLineIdx = 0;
+        let curCharIdx = 0;
+        let printBuffer = ["", "", ""]; 
+        let typingDelay = 0;
+
+        let stars = [];
+        for(let i=0; i<80; i++) stars.push({ x: Math.random()*800, y: Math.random()*600, s: Math.random()*2 });
+
+        const normalBtn = { x: 250, y: 300, w: 120, h: 50 };
+        const hardBtn = { x: 430, y: 300, w: 120, h: 50 };
+
+        let keys = {};
+        window.addEventListener("keydown", e => {
+            keys[e.key.toLowerCase()] = true;
+            keys[e.key] = true;
+            
+            if (e.key === " " || e.key === "Spacebar") {
+                e.preventDefault();
+                if (gameState === "GAMEOVER") {
+                    gameState = "MENU";
+                } else if (gameState === "ENDING") {
+                    // 모든 글자가 다 타자 쳐진 후에만 스페이스바로 나갈 수 있게 제한하여 튕김 방지
+                    if (curLineIdx >= endingLines.length) {
+                        gameState = "MENU";
+                    }
+                }
+            }
+            if (e.key.toLowerCase() === 'q' && gameState === "PLAYING" && gameMode === "HARD") {
+                if (guardCooldown <= 0 && !guardActive) {
+                    guardActive = true; guardTimer = 300; guardCooldown = 420; 
+                }
+            }
+        });
+        window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; keys[e.key] = false; });
+
+        canvas.addEventListener("click", e => {
+            if (gameState !== "MENU") return;
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+            if (mx >= normalBtn.x && mx <= normalBtn.x + normalBtn.w && my >= normalBtn.y && my <= normalBtn.y + normalBtn.h) {
+                targetScore = 50; startGame("NORMAL");
+            }
+            if (mx >= hardBtn.x && mx <= hardBtn.x + hardBtn.w && my >= hardBtn.y && my <= hardBtn.y + hardBtn.h) {
+                targetScore = 70; startGame("HARD");
+            }
+        });
+
+        function startGame(mode) {
+            gameMode = mode; score = 0; bullets = [];
+            player.x = box.x + box.width / 2; player.y = box.y + box.height / 2;
+            guardActive = false; guardTimer = 0; guardCooldown = 0;
+            gameState = "PLAYING";
+        }
+
+        // 엔딩 트리거 함수 확실하게 분리
+        function triggerEnding() {
+            gameState = "ENDING";
+            curLineIdx = 0;
+            curCharIdx = 0;
+            typingDelay = 0;
+            printBuffer = ["", "", ""];
+            bullets = []; // 떠다니던 장애물 완전 삭제
+            
+            if (gameMode === "HARD") {
+                endingLines = [
+                    "불가능을 정복한 진정한 마스터여...",
+                    "장벽 너머의 황혼이 당신의 영혼을 선명히 비춥니다.",
+                    "당신은 스스로의 힘으로 진정한 자유를 얻었습니다."
+                ];
+            } else {
+                endingLines = [
+                    "역경을 이겨낸 당신의 붉은 영혼...",
+                    "그 끈기가 결국 당신을 이곳까지 이끌었습니다.",
+                    "당신은 지금... 의지로 가득 차 있습니다."
+                ];
+            }
+        }
+
+        function drawHeart(cx, cy, size, opacity = 1) {
+            ctx.globalAlpha = opacity;
+            if (guardActive && opacity === 1) {
+                ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(cx, cy + size/6, size * 1.5, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.fillStyle = "#ff0000"; ctx.beginPath();
+            ctx.arc(cx - size/4, cy - size/4, size/4, Math.PI, 0, false);
+            ctx.arc(cx + size/4, cy - size/4, size/4, Math.PI, 0, false);
+            ctx.lineTo(cx, cy + size/2); ctx.closePath(); ctx.fill();
+            if (opacity === 1 && (gameState === "PLAYING" || gameState === "ENDING")) {
+                ctx.fillStyle = "#fff"; ctx.fillRect(cx - 2, cy - 2, 4, 4);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function drawBone(x, y, w, h, color) {
+            ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+            ctx.beginPath(); ctx.arc(x, y, w, 0, Math.PI*2); ctx.arc(x + w, y, w, 0, Math.PI*2); ctx.fill();
+        }
+
+        function drawSpear(x, y, angle, size, color) {
+            ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.fillStyle = color;
+            ctx.beginPath(); ctx.moveTo(size*2, 0); ctx.lineTo(0, -size); ctx.lineTo(0, -size/3);
+            ctx.lineTo(-size*2, -size/3); ctx.lineTo(-size*2, size/3); ctx.lineTo(0, size/3);
+            ctx.lineTo(0, size); ctx.closePath(); ctx.fill(); ctx.restore();
+        }
+
+        function update() {
+            // 매 프레임 스크린을 초기화하여 잔상 버그 방지
+            ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 800, 600);
+            stars.forEach(s => { s.y += s.s * 0.5; if(s.y > 600) s.y = 0; ctx.fillStyle="#fff"; ctx.fillRect(s.x, s.y, s.s, s.s); });
+
+            if (gameState === "MENU") {
+                ctx.fillStyle = "white"; ctx.font = "bold 32px Courier New"; ctx.fillText("STAY DETERMINED", 265, 200);
+                ctx.strokeStyle = "white"; ctx.strokeRect(normalBtn.x, normalBtn.y, normalBtn.w, normalBtn.h);
+                ctx.fillStyle = "#00e5ff"; ctx.font = "20px Courier New"; ctx.fillText("NORMAL", normalBtn.x+25, normalBtn.y+32);
+                ctx.strokeStyle = "red"; ctx.strokeRect(hardBtn.x, hardBtn.y, hardBtn.w, hardBtn.h);
+                ctx.fillStyle = "red"; ctx.fillText("HARD", hardBtn.x+35, hardBtn.y+32);
+                requestAnimationFrame(update); return;
+            }
+
+            if (gameState === "GAMEOVER") {
+                ctx.fillStyle = "red"; ctx.font = "bold 45px Courier New"; ctx.fillText("GAME OVER", 280, 280);
+                ctx.fillStyle = "white"; ctx.font = "18px Courier New"; ctx.fillText(`SCORE: ${score} | [SPACE] RETURN`, 275, 340);
+                requestAnimationFrame(update); return;
+            }
+
+            if (gameState === "ENDING") {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.9)"; ctx.fillRect(0, 0, 800, 600);
+                drawHeart(400, 160, 42); // 상단 중앙 거대 하트
+
+                // 타이프라이터 연출 연산 안정화
+                if (curLineIdx < endingLines.length) {
+                    typingDelay++;
+                    if (typingDelay >= 5) { 
+                        typingDelay = 0;
+                        printBuffer[curLineIdx] += endingLines[curLineIdx][curCharIdx];
+                        curCharIdx++;
+                        if (curCharIdx >= endingLines[curLineIdx].length) {
+                            curLineIdx++;
+                            curCharIdx = 0;
+                        }
+                    }
+                }
+
+                // 대사 출력
+                ctx.fillStyle = "#ffffff"; 
+                ctx.font = "18px 'Malgun Gothic', monospace";
+                for (let i = 0; i < endingLines.length; i++) {
+                    if (printBuffer[i]) {
+                        ctx.fillText(printBuffer[i], 400 - ctx.measureText(printBuffer[i]).width / 2, 280 + i * 45);
+                    }
+                }
+
+                // 출력 완료 안내 문구
+                if (curLineIdx >= endingLines.length) {
+                    ctx.fillStyle = "#ffeb3b";
+                    ctx.font = "15px 'Malgun Gothic', monospace";
+                    let endInfo = "[스페이스바]를 눌러 메인 화면으로 돌아가기";
+                    ctx.fillText(endInfo, 400 - ctx.measureText(endInfo).width/2, 480);
+                }
+
+                requestAnimationFrame(update); return; // 인게임 로직으로 흘러가지 않도록 차단
+            }
+
+            // --- 인게임 실행 영역 ---
+            if (score >= targetScore) { 
+                triggerEnding(); 
+                requestAnimationFrame(update);
+                return; 
+            }
+            
+            if (gameMode === "HARD") {
+                if (guardActive) { guardTimer--; if (guardTimer <= 0) guardActive = false; }
+                if (guardCooldown > 0) guardCooldown--;
+            }
+
+            ctx.strokeStyle = gameMode === "HARD" ? "red" : "white";
+            ctx.lineWidth = 5; ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+            let radius = player.size / 2;
+            if ((keys["ArrowLeft"] || keys["a"]) && player.x > box.x + radius + 8) player.x -= player.speed;
+            if ((keys["ArrowRight"] || keys["d"]) && player.x < box.x + box.width - radius - 8) player.x += player.speed;
+            if ((keys["ArrowUp"] || keys["w"]) && player.y > box.y + radius + 8) player.y -= player.speed;
+            if ((keys["ArrowDown"] || keys["s"]) && player.y < box.y + box.height - radius * 1.5 - 5) player.y += player.speed;
+
+            drawHeart(player.x, player.y, player.size);
+
+            if (Math.random() < (gameMode === "HARD" ? 0.065 : 0.038)) {
+                let r = Math.random();
+                if (r < 0.3) {
+                    let bw = gameMode==='HARD'?18:10;
+                    bullets.push({ x: box.x + Math.random()*(box.width-bw), y: box.y-60, vx:0, vy:gameMode==="HARD"?3:2.2, w:bw, h:50, color:"white", type:"bone" });
+                } else if (r < 0.55) {
+                    bullets.push({ x:box.x-15, y:box.y+Math.random()*(box.height-15), vx:gameMode==="HARD"?6.8:5.8, vy:0, size:5, color:"#00e5ff", type:"ball", canBounce:gameMode==="HARD"&&Math.random()<0.75, bounced:false });
+                } else if (r < 0.75) {
+                    let gs = gameMode==="HARD"?45:35;
+                    bullets.push({ x:box.x+Math.random()*(box.width-gs), y:box.y+box.height+10, vx:0, vy:gameMode==="HARD"?-2.2:-1.5, w:gs, h:gs, color:"#ffab00", type:"giantBox" });
+                } else {
+                    let sx = box.x+box.width+20, sy = box.y+Math.random()*box.height;
+                    let ang = Math.atan2(player.y - sy, player.x - sx);
+                    bullets.push({ x:sx, y:sy, vx:Math.cos(ang)*3.5, vy:Math.sin(ang)*3.5, speed:3.5, angle:ang, size:7, color:"#ff00de", type:"spear", lifetime:gameMode==="HARD"?180:0 });
+                }
+            }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i];
+                if (b.type === "spear" && b.lifetime > 0) {
+                    b.angle = Math.atan2(player.y - b.y, player.x - b.x);
+                    b.vx = Math.cos(b.angle)*b.speed; b.vy = Math.sin(b.angle)*b.speed; b.lifetime--;
+                }
+                b.x += b.vx; b.y += b.vy;
+                if (b.type === "ball" && b.canBounce && !b.bounced && b.x >= box.x+box.width-b.size) { b.vx *= -1; b.bounced = true; }
+
+                let hx = player.x, hy = player.y, hit = false;
+                if (b.type === "bone" || b.type === "giantBox") {
+                    if (b.type === "bone") drawBone(b.x, b.y, b.w, b.h, b.color);
+                    else { ctx.fillStyle = b.color; ctx.fillRect(b.x, b.y, b.w, b.h); }
+                    if (hx+2 > b.x && hx-2 < b.x+b.w && hy+2 > b.y && hy-2 < b.y+b.h) hit = true;
+                } else if (b.type === "ball") {
+                    ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI*2); ctx.fill();
+                    if (Math.hypot(hx-b.x, hy-b.y) < (2 + b.size)) hit = true;
+                } else if (b.type === "spear") {
+                    drawSpear(b.x, b.y, b.angle, b.size, b.color);
+                    if (Math.hypot(hx-b.x, hy-b.y) < (2 + b.size)) hit = true;
+                }
+
+                if (hit) { if (guardActive) { bullets.splice(i, 1); score += 2; } else gameState = "GAMEOVER"; }
+                if (b.x < -100 || b.x > 900 || b.y < -100 || b.y > 700) { bullets.splice(i, 1); score++; }
+            }
+
+            ctx.fillStyle = "white"; ctx.font = "bold 18px Courier New";
+            ctx.fillText(`SCORE: ${score}/${targetScore}`, 40, 45);
+            if (gameMode === "HARD") {
+                if (guardActive) { ctx.fillStyle = "#00e5ff"; ctx.fillText(`🛡️ GUARD: ${(guardTimer/60).toFixed(1)}s`, 40, 75); }
+                else if (guardCooldown > 0) { ctx.fillStyle = "red"; ctx.fillText(`⏳ COOLDOWN: ${(guardCooldown/60).toFixed(1)}s`, 40, 75); }
+                else { ctx.fillStyle = "#ffeb3b"; ctx.fillText("READY [Q]", 40, 75); }
+            }
+            requestAnimationFrame(update);
+        }
+        update();
+    </script>
+</body>
+</html>
